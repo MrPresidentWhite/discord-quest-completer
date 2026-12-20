@@ -5,5 +5,5 @@ Comment=Run tiny dummy game processes so Discord detects them for Quests
 Exec=discord-quest-completer
 Icon=discord-quest-completer
 Terminal=false
-Categories=Game;Utility;
+Categories=Game;
 StartupWMClass=discord-quest-completer
