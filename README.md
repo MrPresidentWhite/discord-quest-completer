@@ -20,6 +20,11 @@ https://github.com/user-attachments/assets/de904123-07df-41a9-8db1-ff05cc7ccc9b
 
 https://github.com/user-attachments/assets/de904123-07df-41a9-8db1-ff05cc7ccc9b
 
+> [!WARNING]
+> **Use at your own risk.** Discord has started to detect simulated games for some quests. Users report warnings and a two-week quest ban after using this tool (see issue #74). Completing quests without playing is against Discord's Terms of Service.
+>
+> Discord also no longer lists executables for many newer games, and some quests check the game's Steam installation (see #48). For those games a dummy will not count. If you know a game's real executable name, you can add it to the game in the app yourself.
+
 ---
 
 ## 📥 Installation

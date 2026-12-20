@@ -8,13 +8,54 @@ use gpui_kit::*;
 
 use super::{App, ListStatus, card, section_title};
 use crate::dispatcher::Key;
+use crate::gamelist::Game;
 
 impl App {
     pub(super) fn render_home(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        h_flex()
+        v_flex()
             .size_full()
-            .child(self.render_search(cx))
-            .child(self.render_my_games(cx))
+            .when(!self.state.settings.risk_notice_dismissed, |d| {
+                d.child(self.render_risk_notice(cx))
+            })
+            .child(
+                h_flex()
+                    .flex_1()
+                    .min_h_0()
+                    .child(self.render_search(cx))
+                    .child(self.render_my_games(cx)),
+            )
+    }
+
+    fn render_risk_notice(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme().clone();
+        h_flex()
+            .mx_4()
+            .mt_4()
+            .gap_3()
+            .px_4()
+            .py_3()
+            .rounded_lg()
+            .border_1()
+            .border_color(theme.warning)
+            .bg(theme.warning.opacity(0.12))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .text_sm()
+                    .child("Use at your own risk: Discord has started to detect simulated games for some quests. Users report warnings and a two-week quest ban. Completing quests this way is against Discord's Terms of Service."),
+            )
+            .child(
+                Button::new("dismiss-risk")
+                    .compact()
+                    .outline()
+                    .label("Got it")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.state.settings.risk_notice_dismissed = true;
+                        this.state.save();
+                        cx.notify();
+                    })),
+            )
     }
 
     fn render_search(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -157,58 +198,74 @@ impl App {
         };
 
         let (executables, fallback) = game.launchable_executables();
-        let rows: Vec<AnyElement> = executables
+        let custom = self
+            .state
+            .custom_executables
+            .get(&game.id)
+            .cloned()
+            .unwrap_or_default();
+        let mut rows: Vec<AnyElement> = executables
             .iter()
             .map(|exe| {
-                let key = Key {
-                    app_id: game.id.clone(),
-                    exe: exe.name.clone(),
-                };
-                let running = self.dispatcher.is_running(&key);
-                let title = game.name.clone();
-                h_flex()
-                    .gap_2()
-                    .child(div().size_2().rounded_full().bg(if running {
-                        theme.success
-                    } else {
-                        theme.muted_foreground.opacity(0.4)
-                    }))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .text_sm()
-                            .font_family(theme.mono_font_family.clone())
-                            .child(exe.name.clone()),
-                    )
-                    .when(exe.is_launcher, |d| {
-                        d.child(
-                            div()
-                                .text_xs()
-                                .text_color(theme.muted_foreground)
-                                .child("launcher"),
-                        )
-                    })
-                    .child({
-                        let button = Button::new(SharedString::from(format!(
-                            "toggle-{}-{}",
-                            game.id, exe.name
-                        )))
-                        .compact()
-                        .label(if running { "Stop" } else { "Play" })
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.toggle(key.clone(), title.clone(), cx)
-                        }));
-                        if running {
-                            button.danger()
-                        } else {
-                            button.primary()
-                        }
-                    })
+                let tag = exe.is_launcher.then_some("launcher");
+                self.render_exe_row(game, &exe.name, tag, None, cx)
                     .into_any_element()
             })
             .collect();
+        rows.extend(custom.iter().map(|name| {
+            let remove = {
+                let (id, name) = (game.id.clone(), name.clone());
+                Button::new(SharedString::from(format!("rm-exe-{}-{}", game.id, name)))
+                    .ghost()
+                    .compact()
+                    .label("×")
+                    .on_click(
+                        cx.listener(move |this, _, _, cx| this.remove_custom_exe(&id, &name, cx)),
+                    )
+            };
+            self.render_exe_row(game, name, Some("custom"), Some(remove), cx)
+                .into_any_element()
+        }));
+        let has_discord_exes = !executables.is_empty();
+        let adding = self.adding_exe_for.as_deref() == Some(game.id.as_str());
+        let add_exe: AnyElement = if adding {
+            h_flex()
+                .gap_2()
+                .child(div().flex_1().min_w_0().child(Input::new(&self.exe_input)))
+                .child(
+                    Button::new("save-exe")
+                        .primary()
+                        .compact()
+                        .label("Add")
+                        .on_click(
+                            cx.listener(|this, _, window, cx| this.submit_custom_exe(window, cx)),
+                        ),
+                )
+                .child(
+                    Button::new("cancel-exe")
+                        .ghost()
+                        .compact()
+                        .label("Cancel")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.adding_exe_for = None;
+                            cx.notify();
+                        })),
+                )
+                .into_any_element()
+        } else {
+            let id = game.id.clone();
+            h_flex()
+                .child(
+                    Button::new(SharedString::from(format!("add-exe-{}", game.id)))
+                        .ghost()
+                        .compact()
+                        .label("+ Add executable")
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.start_adding_exe(id.clone(), window, cx)
+                        })),
+                )
+                .into_any_element()
+        };
 
         let icon = match self.icons.get(&game.id) {
             Some(image) => img(image.clone()).size_10().rounded_md().into_any_element(),
@@ -249,14 +306,69 @@ impl App {
                         .child("No Linux executable registered, using the Windows name (works with Discord on Linux)."),
                 )
             })
-            .when(rows.is_empty(), |d| {
+            .when(!has_discord_exes, |d| {
                 d.child(
                     div()
                         .text_sm()
                         .text_color(theme.warning)
-                        .child("Discord lists no executable for this game, so it cannot be simulated."),
+                        .child("Discord lists no executable for this game. If you know the game's real executable name, add it below. Note that Discord detects many newer quest games differently, so a dummy may not count."),
                 )
             })
             .children(rows)
+            .child(add_exe)
+    }
+
+    /// One executable with its status dot, name, optional tag and Play/Stop.
+    fn render_exe_row(
+        &self,
+        game: &Game,
+        name: &str,
+        tag: Option<&'static str>,
+        extra: Option<Button>,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let theme = cx.theme().clone();
+        let key = Key {
+            app_id: game.id.clone(),
+            exe: name.to_string(),
+        };
+        let running = self.dispatcher.is_running(&key);
+        let title = game.name.clone();
+        let toggle = Button::new(SharedString::from(format!("toggle-{}-{name}", game.id)))
+            .compact()
+            .label(if running { "Stop" } else { "Play" })
+            .on_click(
+                cx.listener(move |this, _, _, cx| this.toggle(key.clone(), title.clone(), cx)),
+            );
+        h_flex()
+            .gap_2()
+            .child(div().size_2().flex_none().rounded_full().bg(if running {
+                theme.success
+            } else {
+                theme.muted_foreground.opacity(0.4)
+            }))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_sm()
+                    .font_family(theme.mono_font_family.clone())
+                    .child(name.to_string()),
+            )
+            .when_some(tag, |d, tag| {
+                d.child(
+                    div()
+                        .text_xs()
+                        .text_color(theme.muted_foreground)
+                        .child(tag),
+                )
+            })
+            .when_some(extra, |d, button| d.child(button))
+            .child(if running {
+                toggle.danger()
+            } else {
+                toggle.primary()
+            })
     }
 }

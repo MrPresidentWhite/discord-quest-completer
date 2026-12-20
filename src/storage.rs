@@ -1,5 +1,7 @@
 //! The user's game list and settings, kept between runs.
 
+use std::collections::HashMap;
+
 use serde::{Deserialize, Serialize};
 
 use crate::paths;
@@ -11,6 +13,10 @@ pub struct State {
     /// Discord application ids of the games the user added, in order.
     #[serde(default)]
     pub games: Vec<String>,
+    /// Executable names the user added per game, for games where Discord's
+    /// list has none (or not the right one).
+    #[serde(default)]
+    pub custom_executables: HashMap<String, Vec<String>>,
     #[serde(default)]
     pub settings: Settings,
 }
@@ -41,6 +47,9 @@ pub struct Settings {
     pub theme: ThemeChoice,
     #[serde(default)]
     pub list_source: ListSource,
+    /// The user closed the notice about Discord warning accounts.
+    #[serde(default)]
+    pub risk_notice_dismissed: bool,
 }
 
 impl State {
@@ -76,5 +85,6 @@ mod tests {
         assert_eq!(state.games, ["1"]);
         assert_eq!(state.settings.theme, ThemeChoice::System);
         assert_eq!(state.settings.list_source, ListSource::Discord);
+        assert!(state.custom_executables.is_empty());
     }
 }

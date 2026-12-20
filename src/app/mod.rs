@@ -54,6 +54,9 @@ pub struct App {
     dispatcher: Dispatcher,
     search: Entity<InputState>,
     results: Vec<usize>,
+    /// Input for a custom executable name, shown on the card of `adding_exe_for`.
+    exe_input: Entity<InputState>,
+    adding_exe_for: Option<String>,
     error: Option<SharedString>,
     logo: Arc<Image>,
     icons: HashMap<String, Arc<Image>>,
@@ -68,12 +71,24 @@ impl App {
         theme::apply(state.settings.theme, Some(&mut *window), cx);
 
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search games…"));
+        let exe_input = cx.new(|cx| {
+            InputState::new(window, cx).placeholder("e.g. opera.exe or Binaries/Win64/Game.exe")
+        });
         let subscriptions = vec![
             cx.subscribe_in(&search, window, |this, _, event: &InputEvent, _, cx| {
                 if let InputEvent::Change = event {
                     this.update_results(cx);
                 }
             }),
+            cx.subscribe_in(
+                &exe_input,
+                window,
+                |this, _, event: &InputEvent, window, cx| {
+                    if let InputEvent::PressEnter { .. } = event {
+                        this.submit_custom_exe(window, cx);
+                    }
+                },
+            ),
             cx.observe_window_appearance(window, |this, window, cx| {
                 if this.state.settings.theme == crate::storage::ThemeChoice::System {
                     theme::apply(this.state.settings.theme, Some(window), cx);
@@ -88,6 +103,8 @@ impl App {
             dispatcher: Dispatcher::default(),
             search,
             results: Vec::new(),
+            exe_input,
+            adding_exe_for: None,
             error: None,
             logo: icons::logo(),
             icons: HashMap::new(),
@@ -210,25 +227,78 @@ impl App {
     }
 
     fn remove_game(&mut self, id: &str, cx: &mut Context<Self>) {
-        let (name, keys): (Option<String>, Vec<Key>) = match self.game(id) {
-            Some(g) => (
-                Some(g.name.clone()),
-                g.executables
-                    .iter()
-                    .map(|e| Key {
-                        app_id: id.to_string(),
-                        exe: e.name.clone(),
-                    })
-                    .collect(),
-            ),
-            None => (None, Vec::new()),
-        };
-        for key in keys {
-            let _ = self.dispatcher.stop(&key);
+        let name = self.game(id).map(|g| g.name.clone());
+        let mut exes: Vec<String> = self
+            .game(id)
+            .map(|g| g.executables.iter().map(|e| e.name.clone()).collect())
+            .unwrap_or_default();
+        exes.extend(self.state.custom_executables.remove(id).unwrap_or_default());
+        for exe in exes {
+            let _ = self.dispatcher.stop(&Key {
+                app_id: id.to_string(),
+                exe,
+            });
         }
         self.state.games.retain(|g| g != id);
+        if self.adding_exe_for.as_deref() == Some(id) {
+            self.adding_exe_for = None;
+        }
         self.state.save();
         log::info!("removed {}", name.as_deref().unwrap_or(id));
+        cx.notify();
+    }
+
+    fn start_adding_exe(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.adding_exe_for = Some(id);
+        self.exe_input.update(cx, |input, cx| {
+            input.set_value("", window, cx);
+            input.focus(window, cx);
+        });
+        cx.notify();
+    }
+
+    fn submit_custom_exe(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(id) = self.adding_exe_for.clone() else {
+            return;
+        };
+        let name = self.exe_input.read(cx).value().trim().to_string();
+        if name.is_empty() {
+            return;
+        }
+        if crate::dummy::ExePath::parse(&name).is_none() {
+            self.error = Some(format!("\"{name}\" is not a valid file name").into());
+            cx.notify();
+            return;
+        }
+        let known = self
+            .game(&id)
+            .is_some_and(|g| g.executables.iter().any(|e| e.name == name));
+        let custom = self.state.custom_executables.entry(id.clone()).or_default();
+        if !known && !custom.contains(&name) {
+            custom.push(name.clone());
+            self.state.save();
+            log::info!("added custom executable {name} for {id}");
+        }
+        self.error = None;
+        self.adding_exe_for = None;
+        self.exe_input
+            .update(cx, |input, cx| input.set_value("", window, cx));
+        cx.notify();
+    }
+
+    fn remove_custom_exe(&mut self, id: &str, name: &str, cx: &mut Context<Self>) {
+        let _ = self.dispatcher.stop(&Key {
+            app_id: id.to_string(),
+            exe: name.to_string(),
+        });
+        if let Some(list) = self.state.custom_executables.get_mut(id) {
+            list.retain(|n| n != name);
+            if list.is_empty() {
+                self.state.custom_executables.remove(id);
+            }
+        }
+        self.state.save();
+        log::info!("removed custom executable {name} for {id}");
         cx.notify();
     }
 
