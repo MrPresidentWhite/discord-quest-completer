@@ -26,7 +26,7 @@ pub fn kill_process(pid: u32) -> Result<(), String> {
     }
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(target_os = "linux")]
 pub fn kill_process(pid: u32) -> Result<(), String> {
     let output = std::process::Command::new("kill")
         .arg("-9")

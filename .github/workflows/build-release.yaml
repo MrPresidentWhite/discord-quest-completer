@@ -14,9 +14,6 @@ jobs:
   runner-linux:
     uses: ./.github/workflows/runner-linux.yml
 
-  runner-darwin:
-    uses: ./.github/workflows/runner-darwin.yml
-
   build-win:
     needs: runner-win
     uses: ./.github/workflows/build-win.yml
@@ -27,13 +24,8 @@ jobs:
     uses: ./.github/workflows/build-linux.yml
     secrets: inherit
 
-  build-darwin:
-    needs: runner-darwin
-    uses: ./.github/workflows/build-darwin.yml
-    secrets: inherit
-
   release:
-    needs: [build-win, build-linux, build-darwin]
+    needs: [build-win, build-linux]
     permissions:
       contents: write
     runs-on: ubuntu-latest
@@ -57,12 +49,6 @@ jobs:
           name: tauri-linux-x64-release
           path: tauri-linux-x64-release
 
-      - name: Download macOS artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: tauri-darwin-arm64-release
-          path: tauri-darwin-arm64-release
-
       - name: Download Windows runner
         uses: actions/download-artifact@v4
         with:
@@ -75,21 +61,13 @@ jobs:
           name: runner-linux
           path: runner-linux
 
-      - name: Download macOS runner
-        uses: actions/download-artifact@v4
-        with:
-          name: runner-darwin
-          path: runner-darwin
-
       - name: prepare files
         env:
           version: ${{ env.version }}
           win_build_dir: discord-quest-completer-win32-x64-${{ env.version }}
           linux_build_dir: discord-quest-completer-linux-x64-${{ env.version }}
-          darwin_build_dir: discord-quest-completer-darwin-arm64-${{ env.version }}
           runner_win_name: discord-quest-completer-runner-win32-x64-${{ env.version }}.exe
           runner_linux_name: discord-quest-completer-runner-linux-x64-${{ env.version }}
-          runner_darwin_name: discord-quest-completer-runner-darwin-arm64-${{ env.version }}
         run: |
           mkdir -p ./build/${{ env.win_build_dir }}
           cp tauri-win32-x64-release/discord-quest-completer.exe ./build/${{ env.win_build_dir }}/
@@ -103,23 +81,14 @@ jobs:
           cp -r tauri-linux-x64-release/resources/ ./build/${{ env.linux_build_dir }}/
           zip -r ./build/${{ env.linux_build_dir }}.zip ./build/${{ env.linux_build_dir }}
 
-          mkdir -p ./build/${{ env.darwin_build_dir }}
-          cp tauri-darwin-arm64-release/discord-quest-completer ./build/${{ env.darwin_build_dir }}/
-          cp -r tauri-darwin-arm64-release/data/ ./build/${{ env.darwin_build_dir }}/
-          cp -r tauri-darwin-arm64-release/resources/ ./build/${{ env.darwin_build_dir }}/
-          zip -r ./build/${{ env.darwin_build_dir }}.zip ./build/${{ env.darwin_build_dir }}
-
-          chmod +x runner-linux/src-linux runner-darwin/src-darwin
+          chmod +x runner-linux/src-linux
           cp runner-win/src-win.exe ./build/${{ env.runner_win_name }}
           cp runner-linux/src-linux ./build/${{ env.runner_linux_name }}
-          cp runner-darwin/src-darwin ./build/${{ env.runner_darwin_name }}
 
           echo "win_build_dir=${{ env.win_build_dir }}" >> $GITHUB_ENV
           echo "linux_build_dir=${{ env.linux_build_dir }}" >> $GITHUB_ENV
-          echo "darwin_build_dir=${{ env.darwin_build_dir }}" >> $GITHUB_ENV
           echo "runner_win_name=${{ env.runner_win_name }}" >> $GITHUB_ENV
           echo "runner_linux_name=${{ env.runner_linux_name }}" >> $GITHUB_ENV
-          echo "runner_darwin_name=${{ env.runner_darwin_name }}" >> $GITHUB_ENV
 
       - name: Create Build Artifacts
         uses: actions/upload-artifact@v4
@@ -128,13 +97,10 @@ jobs:
           path: |
             ./build/${{ env.win_build_dir }}.zip
             ./build/${{ env.linux_build_dir }}.zip
-            ./build/${{ env.darwin_build_dir }}.zip
             ./build/${{ env.runner_win_name }}
             ./build/${{ env.runner_linux_name }}
-            ./build/${{ env.runner_darwin_name }}
             tauri-win32-x64-release/bundle/**/*
             tauri-linux-x64-release/bundle/**/*
-            tauri-darwin-arm64-release/bundle/**/*
 
       - name: Create and Upload Release
         id: create_release
@@ -154,10 +120,8 @@ jobs:
           files: |
             ./build/${{ env.win_build_dir }}.zip
             ./build/${{ env.linux_build_dir }}.zip
-            ./build/${{ env.darwin_build_dir }}.zip
             ./build/${{ env.runner_win_name }}
             ./build/${{ env.runner_linux_name }}
-            ./build/${{ env.runner_darwin_name }}
           prerelease: true
           draft: true
         env:

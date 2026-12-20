@@ -27,21 +27,7 @@ fn runner_resource_name() -> &'static str {
     #[cfg(target_os = "linux")]
     let runner_name = "data/src-linux";
 
-    #[cfg(target_os = "macos")]
-    let runner_name = "data/src-darwin";
-
     runner_name
-}
-
-fn is_app_bundle(executable_name: &str) -> bool {
-    cfg!(target_os = "macos") && executable_name.ends_with(".app")
-}
-
-fn bundle_binary_name(app_name: &str) -> String {
-    app_name
-        .strip_suffix(".app")
-        .unwrap_or(app_name)
-        .to_string()
 }
 
 fn game_folder_path(_exe_dir: &Path, path: &str, app_id: i64) -> PathBuf {
@@ -67,62 +53,6 @@ fn resolve_runner_template(handle: &AppHandle) -> Result<PathBuf, String> {
     Err("Failed to resolve runner template".to_string())
 }
 
-fn make_macos_app_bundle(
-    app_bundle_path: &Path,
-    app_name: &str,
-    display_name: &str,
-    runner_template: &Path,
-) -> Result<PathBuf, String> {
-    let binary_name = bundle_binary_name(app_name);
-    let macos_dir = app_bundle_path.join("Contents/MacOS");
-    fs::create_dir_all(&macos_dir)
-        .map_err(|e| format!("Failed to create app bundle directories: {}", e))?;
-
-    let target_executable_path = macos_dir.join(&binary_name);
-    fs::copy(runner_template, &target_executable_path)
-        .map_err(|e| format!("Failed to copy dummy executable: {}", e))?;
-
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let mut permissions = fs::metadata(&target_executable_path)
-            .map_err(|e| format!("Failed to read executable permissions: {}", e))?
-            .permissions();
-        permissions.set_mode(0o755);
-        fs::set_permissions(&target_executable_path, permissions)
-            .map_err(|e| format!("Failed to set executable permissions: {}", e))?;
-    }
-
-    let info_plist = format!(
-        r#"<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-    <key>CFBundleDisplayName</key>
-    <string>{display_name}</string>
-    <key>CFBundleExecutable</key>
-    <string>{binary_name}</string>
-    <key>CFBundleIdentifier</key>
-    <string>me.markterence.discordquestcompleter.dummy</string>
-    <key>CFBundleName</key>
-    <string>{display_name}</string>
-    <key>CFBundlePackageType</key>
-    <string>APPL</string>
-    <key>CFBundleShortVersionString</key>
-    <string>1.0</string>
-    <key>CFBundleVersion</key>
-    <string>1</string>
-</dict>
-</plist>
-"#
-    );
-
-    fs::write(app_bundle_path.join("Contents/Info.plist"), info_plist)
-        .map_err(|e| format!("Failed to write Info.plist: {}", e))?;
-
-    Ok(target_executable_path)
-}
-
 #[tauri::command(rename_all = "snake_case")]
 async fn create_fake_game(
     handle: tauri::AppHandle,
@@ -130,7 +60,6 @@ async fn create_fake_game(
     executable_name: &str,
     path_len: i64,
     app_id: i64,
-    display_name: Option<String>,
 ) -> Result<String, String> {
     let _path_len = path_len;
     // Must create in the same directory as the executable to avoid permission issues
@@ -155,23 +84,6 @@ async fn create_fake_game(
 
     let resource_path = resolve_runner_template(&handle)?;
     println!("Creating dummy game executable from: {:?}", resource_path);
-
-    if is_app_bundle(executable_name) {
-        let app_bundle_path = game_folder_path.join(executable_name);
-        let bundle_display_name = display_name
-            .filter(|name| !name.is_empty())
-            .unwrap_or_else(|| bundle_binary_name(executable_name));
-        let target_executable_path = make_macos_app_bundle(
-            &app_bundle_path,
-            executable_name,
-            &bundle_display_name,
-            &resource_path,
-        )?;
-        return Ok(format!(
-            "Dummy app bundle created at: {:?}",
-            target_executable_path
-        ));
-    }
 
     let target_executable_path = game_folder_path.join(executable_name);
     match fs::copy(&resource_path, &target_executable_path) {

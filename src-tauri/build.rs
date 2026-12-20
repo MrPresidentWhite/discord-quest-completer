@@ -17,9 +17,6 @@ fn main() {
         "linux" => {
             resource_path.push("src-linux");
         }
-        "macos" => {
-            resource_path.push("src-macos");
-        }
         _ => {
             // Unknown OS, just continue
             return;

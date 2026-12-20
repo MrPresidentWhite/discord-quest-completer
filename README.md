@@ -8,7 +8,7 @@
 
 > A quest completer for Discord. Discord Quest Completer. I don't know what to call this, but there it is.
 
-A desktop application for Windows and Linux (macOS experimental) for Discord Rich Presence and completing Discord Quest for games without needing to install the full actual games/applications. Perfect for completing Discord Quests and showing off your gaming status without the storage burden.
+A desktop application for Windows and Linux for Discord Rich Presence and completing Discord Quest for games without needing to install the full actual games/applications. Perfect for completing Discord Quests and showing off your gaming status without the storage burden.
 
 
 <!--
@@ -135,7 +135,7 @@ The dummy game executale files used by this program are placed in a folder calle
 - Persist games that added on the list so it wont reset.
 - Discord Activity Simulator/playground (Customizable rich presence for developers and custom activities)
 - Set custom activity status from supported games
-- Linux and MacOS support (if possible) -->
+-->
 
 ## :heart: Support :heart:
 
@@ -154,7 +154,6 @@ The dummy game executale files used by this program are placed in a folder calle
 
 - Windows 11 (not tested on Windows 10 but it should work)
 - Linux (x86_64) with the native Discord client: game detection and quest progress verified on Fedora
-- macOS: experimental, untested in this repository
 
 ### 🐧 How Linux support works
 
@@ -192,7 +191,7 @@ Install dependencies for the Vue.js frontend using pnpm
 pnpm install
 ```
 
-Build the dummy game runner for your platform (`src-win`, `src-linux` or `src-darwin`) and copy it into the Tauri application's `resources` folder:
+Build the dummy game runner for your platform (`src-win` or `src-linux`) and copy it into the Tauri application's `resources` folder:
 
 ```bash
 pnpm sync:runner

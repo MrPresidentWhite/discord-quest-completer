@@ -1,7 +1,6 @@
 
 export const EXECUTABLE_OS = {
     WINDOWS: 'win32',
-    DARWIN: 'darwin',
     LINUX: 'linux',
     ANDROID: 'android',
     IOS: 'ios',

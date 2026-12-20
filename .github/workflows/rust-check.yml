@@ -17,9 +17,6 @@ jobs:
   runner-linux:
     uses: ./.github/workflows/runner-linux.yml
 
-  runner-darwin:
-    uses: ./.github/workflows/runner-darwin.yml
-
   build-win:
     needs: runner-win
     uses: ./.github/workflows/build-win.yml
@@ -30,13 +27,8 @@ jobs:
     uses: ./.github/workflows/build-linux.yml
     secrets: inherit
 
-  build-darwin:
-    needs: runner-darwin
-    uses: ./.github/workflows/build-darwin.yml
-    secrets: inherit
-
   publish:
-    needs: [build-win, build-linux, build-darwin]
+    needs: [build-win, build-linux]
     if: always()
     runs-on: ubuntu-latest
     strategy:
@@ -45,7 +37,6 @@ jobs:
         include:
           - os-name: 'win32-x64'
           - os-name: 'linux-x64'
-          - os-name: 'darwin-arm64'
     steps:
       - name: get version
         run: |

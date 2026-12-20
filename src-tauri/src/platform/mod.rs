@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 /// Root folder that holds the generated dummy game executables.
 ///
-/// Windows/macOS: `games/` next to the app executable (portable layout).
+/// Windows: `games/` next to the app executable (portable layout).
 /// Linux: `$XDG_DATA_HOME/discord-quest-completer/games` (default
 /// `~/.local/share/...`), because the app is usually installed into a
 /// read-only location such as `/usr/bin` or an AppImage mount.
@@ -19,7 +19,7 @@ pub fn base_games_dir() -> PathBuf {
         return std::env::temp_dir().join("discord-quest-completer").join("games");
     }
 
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "windows")]
     {
         let exe_path = std::env::current_exe().unwrap_or_default();
         exe_path
