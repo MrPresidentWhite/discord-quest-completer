@@ -38,8 +38,22 @@ jobs:
             echo "::error::release $tag already exists; bump version in Cargo.toml"
             exit 1
           fi
+          # Release notes: this version's section of CHANGELOG.md.
+          awk -v v="$version" '
+            /^## / { if (found) exit; if (index($0, "## [" v "]") == 1) { found = 1; next } }
+            found { print }
+          ' CHANGELOG.md > notes.md
+          if ! grep -q '[^[:space:]]' notes.md; then
+            echo "::error::CHANGELOG.md has no section '## [$version]'"
+            exit 1
+          fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: notes
+          path: notes.md
 
   build:
     needs: version
@@ -70,7 +84,10 @@ jobs:
 
       - name: Package (Linux)
         if: runner.os == 'Linux'
-        run: packaging/linux/package.sh dist
+        run: |
+          packaging/linux/package.sh dist
+          # Bare executable for the in-app updater.
+          cp target/release/discord-quest-completer dist/discord-quest-completer-linux-x64
 
       - name: Package (Windows)
         if: runner.os == 'Windows'
@@ -79,6 +96,8 @@ jobs:
           New-Item -ItemType Directory -Force dist | Out-Null
           Compress-Archive -Path target/release/discord-quest-completer.exe, LICENSE `
             -DestinationPath dist/discord-quest-completer-windows-x64.zip
+          # Bare executable for the in-app updater.
+          Copy-Item target/release/discord-quest-completer.exe dist/discord-quest-completer-windows-x64.exe
 
       - uses: actions/upload-artifact@v4
         with:
@@ -92,8 +111,31 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
+          pattern: release-*
           path: dist
           merge-multiple: true
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: notes
+
+      - name: Release notes
+        run: |
+          {
+            cat notes.md
+            echo
+            echo '---'
+            echo
+            echo '**Linux:** `tar -xzf discord-quest-completer-linux-x64.tar.gz -C ~/.local`, then start "Discord Quest Completer" from your app menu. Later versions can update themselves (Updates tab).'
+            echo '**Windows:** unzip and run `discord-quest-completer.exe`.'
+            echo
+            echo "> Use at your own risk. Discord has started to detect simulated games for some quests and has warned accounts. Completing quests this way is against Discord's Terms of Service. This project is not affiliated with Discord."
+          } > body.md
+
+      # The in-app updater verifies downloads against this file.
+      - name: Checksums
+        working-directory: dist
+        run: sha256sum * > SHA256SUMS && cat SHA256SUMS
 
       - uses: softprops/action-gh-release@v2
         with:
@@ -102,10 +144,5 @@ jobs:
           name: ${{ needs.version.outputs.tag }}
           prerelease: ${{ needs.version.outputs.prerelease == 'true' }}
           make_latest: ${{ needs.version.outputs.prerelease == 'true' && 'false' || 'true' }}
-          generate_release_notes: true
+          body_path: body.md
           files: dist/*
-          body: |
-            **Linux:** `tar -xzf discord-quest-completer-linux-x64.tar.gz -C ~/.local`, then start "Discord Quest Completer" from your app menu.
-            **Windows:** unzip and run `discord-quest-completer.exe`.
-
-            > Use at your own risk. Discord has started to detect simulated games for some quests and has warned accounts. Completing quests this way is against Discord's Terms of Service. This project is not affiliated with Discord.

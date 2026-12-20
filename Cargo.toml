@@ -16,6 +16,9 @@ anyhow = "1"
 log = "0.4"
 env_logger = "0.11"
 jiff = "1"
+semver = "1"
+sha2 = "0.10"
+self-replace = "1"
 
 [build-dependencies]
 cc = "1"

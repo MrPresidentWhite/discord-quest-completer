@@ -2,6 +2,7 @@
 
 mod app;
 mod applog;
+mod changelog;
 mod dispatcher;
 mod dummy;
 mod gamelist;
@@ -9,6 +10,7 @@ mod icons;
 mod paths;
 mod storage;
 mod theme;
+mod update;
 
 use gpui_kit::*;
 

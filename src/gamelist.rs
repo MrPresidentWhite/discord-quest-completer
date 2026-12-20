@@ -97,6 +97,75 @@ pub struct GameList {
     pub updated: SystemTime,
     /// Lower-cased name and aliases per game, for searching.
     keys: Vec<(String, Vec<String>)>,
+    /// All game indices, sorted by name, for browsing.
+    sorted: Vec<usize>,
+}
+
+/// Executable filter of the Games tab.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ExeFilter {
+    #[default]
+    Any,
+    /// Only games the app can simulate on this OS.
+    With,
+    Without,
+}
+
+impl ExeFilter {
+    pub const ALL: [ExeFilter; 3] = [ExeFilter::Any, ExeFilter::With, ExeFilter::Without];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            ExeFilter::Any => "All games",
+            ExeFilter::With => "With executables",
+            ExeFilter::Without => "Without executables",
+        }
+    }
+
+    fn matches(self, game: &Game) -> bool {
+        let has = !game.launchable_executables().0.is_empty();
+        match self {
+            ExeFilter::Any => true,
+            ExeFilter::With => has,
+            ExeFilter::Without => !has,
+        }
+    }
+}
+
+/// First-letter filter of the Games tab.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Letter {
+    All,
+    /// Names that do not start with A-Z (digits, symbols, other scripts).
+    Other,
+    Char(char),
+}
+
+impl Letter {
+    /// `All`, `#`, then `A` to `Z`.
+    pub fn all() -> Vec<Letter> {
+        let mut letters = vec![Letter::All, Letter::Other];
+        letters.extend(('A'..='Z').map(Letter::Char));
+        letters
+    }
+
+    pub fn label(self) -> String {
+        match self {
+            Letter::All => "All".into(),
+            Letter::Other => "#".into(),
+            Letter::Char(c) => c.to_string(),
+        }
+    }
+
+    /// Whether a lower-cased game name belongs under this letter.
+    fn matches(self, name: &str) -> bool {
+        let first = name.chars().next().map(|c| c.to_ascii_uppercase());
+        match self {
+            Letter::All => true,
+            Letter::Other => !first.is_some_and(|c| c.is_ascii_uppercase()),
+            Letter::Char(c) => first == Some(c),
+        }
+    }
 }
 
 impl GameList {
@@ -109,12 +178,15 @@ impl GameList {
                     g.aliases.iter().map(|a| a.to_lowercase()).collect(),
                 )
             })
-            .collect();
+            .collect::<Vec<(String, Vec<String>)>>();
+        let mut sorted: Vec<usize> = (0..games.len()).collect();
+        sorted.sort_by(|&a, &b| keys[a].0.cmp(&keys[b].0));
         Self {
             games,
             source,
             updated,
             keys,
+            sorted,
         }
     }
 
@@ -155,6 +227,24 @@ impl GameList {
 
     pub fn find(&self, id: &str) -> Option<&Game> {
         self.games.iter().find(|g| g.id == id)
+    }
+
+    /// Indices of all games starting with `letter` whose name or alias
+    /// contains `filter` and that pass `exes`, sorted by name.
+    pub fn browse(&self, filter: &str, letter: Letter, exes: ExeFilter) -> Vec<usize> {
+        let filter = filter.trim().to_lowercase();
+        self.sorted
+            .iter()
+            .copied()
+            .filter(|&i| {
+                let (name, aliases) = &self.keys[i];
+                letter.matches(name)
+                    && (filter.is_empty()
+                        || name.contains(&filter)
+                        || aliases.iter().any(|a| a.contains(&filter)))
+                    && exes.matches(&self.games[i])
+            })
+            .collect()
     }
 
     /// Indices of games matching `query`, best matches first.
@@ -256,6 +346,65 @@ mod tests {
         assert_eq!(ids, ["2", "1", "4"]);
         assert_eq!(list.search("celest", 10).len(), 5);
         assert!(list.search("   ", 10).is_empty());
+    }
+
+    #[test]
+    fn browse_sorts_and_filters_by_letter_and_text() {
+        let list = GameList::new(
+            vec![
+                game("1", "celeste", &[]),
+                game("2", "Among Us", &[]),
+                game("3", "7 Days to Die", &[]),
+                game("4", "Cuphead", &["cup"]),
+                game("5", "Éclair", &[]),
+            ],
+            Source::Cache,
+            SystemTime::UNIX_EPOCH,
+        );
+        let ids = |v: Vec<usize>| -> Vec<String> {
+            v.into_iter().map(|i| list.games[i].id.clone()).collect()
+        };
+        assert_eq!(
+            ids(list.browse("", Letter::All, ExeFilter::Any)),
+            ["3", "2", "1", "4", "5"]
+        );
+        assert_eq!(
+            ids(list.browse("", Letter::Char('C'), ExeFilter::Any)),
+            ["1", "4"]
+        );
+        assert_eq!(
+            ids(list.browse("", Letter::Other, ExeFilter::Any)),
+            ["3", "5"]
+        );
+        assert_eq!(ids(list.browse("CUP", Letter::All, ExeFilter::Any)), ["4"]);
+        assert_eq!(
+            ids(list.browse("us", Letter::Char('C'), ExeFilter::Any)),
+            Vec::<String>::new()
+        );
+    }
+
+    #[test]
+    fn browse_filters_by_executables() {
+        let mut with = game("1", "With", &[]);
+        with.executables = vec![Executable {
+            name: "with.exe".into(),
+            os: "win32".into(),
+            is_launcher: false,
+        }];
+        let list = GameList::new(
+            vec![with, game("2", "Without", &[])],
+            Source::Cache,
+            SystemTime::UNIX_EPOCH,
+        );
+        let ids = |f| -> Vec<String> {
+            list.browse("", Letter::All, f)
+                .into_iter()
+                .map(|i| list.games[i].id.clone())
+                .collect()
+        };
+        assert_eq!(ids(ExeFilter::Any), ["1", "2"]);
+        assert_eq!(ids(ExeFilter::With), ["1"]);
+        assert_eq!(ids(ExeFilter::Without), ["2"]);
     }
 
     #[test]

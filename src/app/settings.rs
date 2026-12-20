@@ -4,7 +4,7 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{ActiveTheme as _, Theme, h_flex, v_flex};
 use gpui_kit::*;
 
-use super::{App, card, games_dir_label, section_title};
+use super::{App, card, description, games_dir_label, heading, section_title};
 use crate::storage::{ListSource, ThemeChoice};
 use crate::{dummy, paths, theme};
 
@@ -221,23 +221,6 @@ fn render_about(theme: &Theme) -> impl IntoElement {
                     .on_click(|_, _, cx| cx.open_url(ORIGINAL_REPO)),
             ),
         )
-}
-
-fn heading(text: &str) -> impl IntoElement {
-    div()
-        .text_lg()
-        .font_weight(FontWeight::SEMIBOLD)
-        .child(text.to_string())
-}
-
-fn description(text: &str, theme: &Theme) -> impl IntoElement {
-    div()
-        .w_full()
-        .min_w_0()
-        .whitespace_normal()
-        .text_sm()
-        .text_color(theme.muted_foreground)
-        .child(text.to_string())
 }
 
 fn radio_dot(selected: bool, theme: &Theme) -> impl IntoElement {

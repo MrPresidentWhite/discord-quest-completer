@@ -1,23 +1,29 @@
 //! The main window: header with tabs, the current page, and a status bar.
 
+mod games;
 mod home;
 mod logs;
 mod settings;
+mod updates;
 
 use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
+use gpui_kit::component::IndexPath;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::component::select::{SelectEvent, SelectState};
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, Theme, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::dispatcher::{Dispatcher, Key};
-use crate::gamelist::{Game, GameList};
+use crate::gamelist::{ExeFilter, Game, GameList, Letter};
 use crate::storage::State;
-use crate::{applog, icons, paths, theme};
+use crate::update::Release;
+use crate::{applog, icons, paths, theme, update};
 
 const SEARCH_LIMIT: usize = 100;
 const TICK: Duration = Duration::from_secs(1);
@@ -25,20 +31,44 @@ const TICK: Duration = Duration::from_secs(1);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Page {
     Home,
+    Games,
     Logs,
+    Updates,
     Settings,
 }
 
 impl Page {
-    const ALL: [Page; 3] = [Page::Home, Page::Logs, Page::Settings];
+    const ALL: [Page; 5] = [
+        Page::Home,
+        Page::Games,
+        Page::Logs,
+        Page::Updates,
+        Page::Settings,
+    ];
 
     fn label(self) -> &'static str {
         match self {
             Page::Home => "Home",
+            Page::Games => "Games",
             Page::Logs => "Logs",
+            Page::Updates => "Updates",
             Page::Settings => "Settings",
         }
     }
+}
+
+enum UpdateStatus {
+    Idle,
+    Checking,
+    UpToDate,
+    Available(Release),
+    Installing(Release),
+    /// Installed; the app restarts into `exe`.
+    Installed {
+        release: Release,
+        exe: PathBuf,
+    },
+    Failed(String),
 }
 
 enum ListStatus {
@@ -62,6 +92,17 @@ pub struct App {
     icons: HashMap<String, Arc<Image>>,
     icons_requested: HashSet<String>,
     log_generation: u64,
+    /// Games tab: text filter, first letter, matching rows.
+    games_filter: Entity<InputState>,
+    letter: Letter,
+    exe_filter: ExeFilter,
+    exe_select: Entity<SelectState<Vec<&'static str>>>,
+    browse: Vec<usize>,
+    browse_scroll: UniformListScrollHandle,
+    update: UpdateStatus,
+    /// Embedded CHANGELOG.md, and which releases are expanded.
+    changelog: Vec<crate::changelog::Entry>,
+    open_releases: Vec<usize>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -71,6 +112,15 @@ impl App {
         theme::apply(state.settings.theme, Some(&mut *window), cx);
 
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search games…"));
+        let games_filter = cx.new(|cx| InputState::new(window, cx).placeholder("Filter games…"));
+        let exe_select = cx.new(|cx| {
+            SelectState::new(
+                ExeFilter::ALL.map(ExeFilter::label).to_vec(),
+                Some(IndexPath::default()),
+                window,
+                cx,
+            )
+        });
         let exe_input = cx.new(|cx| {
             InputState::new(window, cx).placeholder("e.g. opera.exe or Binaries/Win64/Game.exe")
         });
@@ -80,6 +130,28 @@ impl App {
                     this.update_results(cx);
                 }
             }),
+            cx.subscribe_in(
+                &games_filter,
+                window,
+                |this, _, event: &InputEvent, _, cx| {
+                    if let InputEvent::Change = event {
+                        this.update_browse(cx);
+                    }
+                },
+            ),
+            cx.subscribe_in(
+                &exe_select,
+                window,
+                |this, _, event: &SelectEvent<Vec<&'static str>>, _, cx| {
+                    let SelectEvent::Confirm(Some(label)) = event else {
+                        return;
+                    };
+                    if let Some(filter) = ExeFilter::ALL.into_iter().find(|f| f.label() == *label) {
+                        this.exe_filter = filter;
+                        this.update_browse(cx);
+                    }
+                },
+            ),
             cx.subscribe_in(
                 &exe_input,
                 window,
@@ -110,10 +182,20 @@ impl App {
             icons: HashMap::new(),
             icons_requested: HashSet::new(),
             log_generation: 0,
+            games_filter,
+            letter: Letter::All,
+            exe_filter: ExeFilter::Any,
+            exe_select,
+            browse: Vec::new(),
+            browse_scroll: UniformListScrollHandle::new(),
+            update: UpdateStatus::Idle,
+            changelog: crate::changelog::entries(),
+            open_releases: Vec::new(),
             _subscriptions: subscriptions,
         };
         app.load_list(cx);
         app.tick(cx);
+        app.check_updates(false, cx);
 
         cx.on_app_quit(|this, _| {
             this.dispatcher.stop_all();
@@ -139,6 +221,7 @@ impl App {
                     }
                 };
                 this.update_results(cx);
+                this.update_browse(cx);
                 this.request_icons(cx);
             })
         })
@@ -322,6 +405,86 @@ impl App {
         }
     }
 
+    /// Ask GitHub for a newer release. At startup (`manual == false`) a failed
+    /// check is only logged, not shown.
+    fn check_updates(&mut self, manual: bool, cx: &mut Context<Self>) {
+        if matches!(
+            self.update,
+            UpdateStatus::Checking | UpdateStatus::Installing(_) | UpdateStatus::Installed { .. }
+        ) {
+            return;
+        }
+        self.update = UpdateStatus::Checking;
+        cx.notify();
+        let task = cx.background_spawn(async { update::check() });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            this.update(cx, |this, cx| {
+                this.update = match result {
+                    Ok(Some(release)) => {
+                        log::info!("update available: {}", release.version);
+                        UpdateStatus::Available(release)
+                    }
+                    Ok(None) => UpdateStatus::UpToDate,
+                    Err(err) => {
+                        log::warn!("update check failed: {err:#}");
+                        if manual {
+                            UpdateStatus::Failed(format!("{err:#}"))
+                        } else {
+                            UpdateStatus::Idle
+                        }
+                    }
+                };
+                cx.notify();
+            })
+        })
+        .detach();
+    }
+
+    fn install_update(&mut self, cx: &mut Context<Self>) {
+        let UpdateStatus::Available(release) = &self.update else {
+            return;
+        };
+        let release = release.clone();
+        self.update = UpdateStatus::Installing(release.clone());
+        cx.notify();
+        let task = cx.background_spawn({
+            let release = release.clone();
+            async move { update::install(&release) }
+        });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            this.update(cx, |this, cx| {
+                this.update = match result {
+                    Ok(exe) => UpdateStatus::Installed { release, exe },
+                    Err(err) => {
+                        log::error!("update failed: {err:#}");
+                        UpdateStatus::Failed(format!("{err:#}"))
+                    }
+                };
+                cx.notify();
+            })
+        })
+        .detach();
+    }
+
+    /// Start the new version and quit; quitting stops all running dummies.
+    fn restart_after_update(&mut self, cx: &mut Context<Self>) {
+        let UpdateStatus::Installed { exe, .. } = &self.update else {
+            return;
+        };
+        match update::restart(exe) {
+            Ok(()) => cx.quit(),
+            Err(err) => {
+                log::error!("restart failed: {err:#}");
+                self.update = UpdateStatus::Failed(format!(
+                    "The update is installed, but restarting failed: {err:#}. Please start the app again."
+                ));
+                cx.notify();
+            }
+        }
+    }
+
     fn set_page(&mut self, page: Page, cx: &mut Context<Self>) {
         self.page = page;
         self.log_generation = applog::generation();
@@ -404,6 +567,23 @@ impl App {
                     .disabled(loading)
                     .on_click(cx.listener(|this, _, _, cx| this.load_list(cx))),
             )
+            .when_some(
+                match &self.update {
+                    UpdateStatus::Available(release) => Some(release.version.to_string()),
+                    _ => None,
+                },
+                |d, version| {
+                    d.child(
+                        Button::new("update-available")
+                            .ghost()
+                            .compact()
+                            .label(format!("Update {version} available"))
+                            .on_click(
+                                cx.listener(|this, _, _, cx| this.set_page(Page::Updates, cx)),
+                            ),
+                    )
+                },
+            )
             .child(div().flex_1())
             .when_some(self.error.clone(), |d, err| {
                 d.child(
@@ -423,7 +603,9 @@ impl Render for App {
         let theme = cx.theme().clone();
         let page = match self.page {
             Page::Home => self.render_home(cx).into_any_element(),
+            Page::Games => self.render_games(cx).into_any_element(),
             Page::Logs => self.render_logs(cx).into_any_element(),
+            Page::Updates => self.render_updates_page(cx).into_any_element(),
             Page::Settings => self.render_settings(cx).into_any_element(),
         };
         v_flex()
@@ -474,4 +656,21 @@ fn age(time: SystemTime) -> String {
 /// Where the dummies live, for display.
 fn games_dir_label() -> String {
     paths::games_dir().display().to_string()
+}
+
+pub(super) fn heading(text: &str) -> impl IntoElement {
+    div()
+        .text_lg()
+        .font_weight(FontWeight::SEMIBOLD)
+        .child(text.to_string())
+}
+
+pub(super) fn description(text: &str, theme: &Theme) -> impl IntoElement {
+    div()
+        .w_full()
+        .min_w_0()
+        .whitespace_normal()
+        .text_sm()
+        .text_color(theme.muted_foreground)
+        .child(text.to_string())
 }
