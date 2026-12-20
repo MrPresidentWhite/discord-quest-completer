@@ -8,7 +8,7 @@
 
 > A quest completer for Discord. Discord Quest Completer. I don't know what to call this, but there it is.
 
-A Windows desktop application for Discord Rich Presence and completing Discord Quest for games without needing to install the full actual games/applications. Perfect for completing Discord Quests and showing off your gaming status without the storage burden.
+A desktop application for Windows and Linux (macOS experimental) for Discord Rich Presence and completing Discord Quest for games without needing to install the full actual games/applications. Perfect for completing Discord Quests and showing off your gaming status without the storage burden.
 
 
 <!--
@@ -42,6 +42,16 @@ Alternatively, you can follow the [development setup instructions](#-development
 > If you don't have it installed, you can download it from [here](https://developer.microsoft.com/en-us/microsoft-edge/webview2).
 
 
+### Linux
+
+There are no pre-built Linux packages in this repository yet, so build the app from source (see [development setup](#-development-setup)). `pnpm tauri build` produces `.deb`, `.rpm` and AppImage bundles in `src-tauri/target/release/bundle/`.
+
+> [!IMPORTANT]
+> Use the **native** Discord client (deb/rpm/tar.gz). It was tested and works with game detection and quest progress.
+> Discord installed as a **Flatpak** runs in its own PID namespace and most likely cannot see the dummy game processes started on the host.
+
+Unlike Windows, the dummy game files are **not** created next to the app executable (Linux packages are installed to read-only locations). They are created in `$XDG_DATA_HOME/discord-quest-completer/games/` (usually `~/.local/share/discord-quest-completer/games/`).
+
 ## Uninstall
 
 To uninstall the app, simply go to the folder where you extracted or placed the app and delete it's folder and thats it.
@@ -55,6 +65,12 @@ discord-quest-completer/
 │   ├── src-win.exe (runner dummy template)
 ├── games/
 │    ├── <game-id>/
+```
+
+On Linux, uninstall the package with your package manager (or delete the AppImage) and remove the generated dummy games:
+
+```bash
+rm -rf ~/.local/share/discord-quest-completer
 ```
 
 <!-- COMMENT:
@@ -95,7 +111,7 @@ EBWebView
 This app creates small executable files that mimic the actual game processes that Discord looks for when detecting a verified game to use it for it's Rich Presence activity.
 When launched/played, the tiny executables trigger Discord's Rich Presence/Registed Games detection. Discord checks if Game exe name is running, sometimes it needs to be a folder where the game is supposed to be, thats how mainly it detects the Games, we can clearly see this on the "Registered Games" in the settings.
 
-The dummy game executale files used by this program are placed in a folder called  `games/` folder relative to the main application's exe. As of release build v2025.10.07 the dummy executable file size is around 250kb, it could be smaller but it requires the end-users to install .NET Framework Runtime (which is sometimes comes pre-installed on an up-to-date Windows 11 PC's, so for now the dummy exe using WinAPI through C++ for compatibility rather than C#)
+The dummy game executale files used by this program are placed in a folder called  `games/` folder relative to the main application's exe (on Linux: `~/.local/share/discord-quest-completer/games/`, see [Linux](#linux)). As of release build v2025.10.07 the dummy executable file size is around 250kb, it could be smaller but it requires the end-users to install .NET Framework Runtime (which is sometimes comes pre-installed on an up-to-date Windows 11 PC's, so for now the dummy exe using WinAPI through C++ for compatibility rather than C#)
 
 > [!TIP]
 > After launching some games over a period of time, those files may accumulate. For a little maintenance, you can manually delete the created folders under the `games/` folder if you need to.
@@ -137,19 +153,15 @@ The dummy game executale files used by this program are placed in a folder calle
 ## 🖥️ Supported Platforms
 
 - Windows 11 (not tested on Windows 10 but it should work)
+- Linux (x86_64) with the native Discord client: game detection and quest progress verified on Fedora
+- macOS: experimental, untested in this repository
 
-### 🐧 Linux and 🍎 MacOS Support?
+### 🐧 How Linux support works
 
-_TL;DR: Linux and macOS are not supported._
-
-Currently, only Windows is supported. I will try to add Linux support if I can. I don't have a macOS machine to test on, so macOS support is not going to happen.
-
-The reason for not having Linux and macOS support right now is that I want to make sure the dummy game runner has a minimal size — around 100KB or less for each platform.  
-For Windows, for example, I used Rust and the `windows` crate to access the Win32 API and create a dummy window. This compiles to a small 136KB executable.  
-I also tried a C# .NET app, which is fantastically small — only 7KB — but it may require the end-user to install the .NET 4.7 Runtime.
-
-For Linux, I don’t know where to start yet. I will try to explore more options to keep the runner binary small. It’s also a pain (Wine, Proton, etc. How does Discord detection even work on Linux? LMAO — same for macOS).  
-Additionally, if you are trying to run the windows build trough Wine in Linux, some of the dependencies such as Microsoft WebView2 somewhat problematic to install and get running.
+- The Linux dummy runner (`src-linux`) is a ~6 KB headless C program that just sleeps until it is terminated. No window or GTK runtime is needed: the Linux Discord client detects games by scanning running processes, not windows.
+- Most games in Discord's detectable list only have `win32` executables. On Linux the native runner is simply copied under that Windows name (e.g. `hollow_knight.exe`), which Discord accepts, presumably because it has to detect games running through Wine/Proton the same way.
+- Linux truncates process names to 15 characters (`hollow_knight.e`); this does not affect detection.
+- Processes are started and stopped by PID through the app's dispatcher, so other processes with a similar name are never touched.
 
 ---
 
@@ -168,6 +180,7 @@ Additionally, if you are trying to run the windows build trough Wine in Linux, s
 ### 📋 Requirements
 
 - Tauri - make sure the [pre-requisites](https://tauri.app/start/prerequisites/) are installed such as Rust.
+  - On Linux this includes the `webkit2gtk-4.1` development packages (see the Tauri docs for your distribution). On image-based distributions such as Fedora Silverblue/Kinoite/Bazzite, build inside a `toolbox` or `distrobox` container.
 - NodeJS - use any that is latest or node 20+
 - pnpm - project uses pnpm as package manager for the frontend.
 
@@ -179,10 +192,10 @@ Install dependencies for the Vue.js frontend using pnpm
 pnpm install
 ```
 
-Make sure to build and copy the dummy game binary from `src-win` and is add it on tauri application's "resources" folder.
+Build the dummy game runner for your platform (`src-win`, `src-linux` or `src-darwin`) and copy it into the Tauri application's `resources` folder:
 
 ```bash
-pnpm build:runner:win && pnpm copy:runner:win
+pnpm sync:runner
 ```
 
 Then run the Tauri dev command to start the development server.

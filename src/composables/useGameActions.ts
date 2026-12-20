@@ -122,7 +122,6 @@ export const useGameActions = createGlobalState(() => {
           app_id: Number(gameToPlay.id),
           exec_path: await path.join(executable.path!, executable.filename!),
         }
-        // await invoke('run_background_process', payload)
         await DiscordQuestHandlerAPI.launchExecutable(payload);
         gameToPlay.is_running = true
         executableItem.is_running = true
@@ -146,9 +145,6 @@ export const useGameActions = createGlobalState(() => {
     
     if (gameToPlay && executableItem) {
       try {
-        // await invoke('stop_process', {
-        //   exec_name: executable.filename!,
-        // })
         await DiscordQuestHandlerAPI.stopExecutable(Number(game.id));
         addLog('info', `Stopped game process: ${game.name}`)
         addLog('info', `Stopped Executable: ${executable.name}`)

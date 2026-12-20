@@ -123,30 +123,6 @@ fn make_macos_app_bundle(
     Ok(target_executable_path)
 }
 
-fn launch_executable_path(game_folder_path: &Path, executable_name: &str) -> PathBuf {
-    if is_app_bundle(executable_name) {
-        game_folder_path
-            .join(executable_name)
-            .join("Contents/MacOS")
-            .join(bundle_binary_name(executable_name))
-    } else {
-        game_folder_path.join(executable_name)
-    }
-}
-
-fn stop_process_name(exec_name: &str) -> String {
-    if is_app_bundle(exec_name) {
-        bundle_binary_name(exec_name)
-    } else {
-        exec_name.to_string()
-    }
-}
-
-#[tauri::command]
-fn greet(name: &str) -> String {
-    format!("Hello, {}! You've been greeted from Rust!", name)
-}
-
 #[tauri::command(rename_all = "snake_case")]
 async fn create_fake_game(
     handle: tauri::AppHandle,
@@ -217,146 +193,6 @@ async fn create_fake_game(
             ))
         }
         Err(e) => Err(format!("Failed to copy dummy executable: {}", e)),
-    }
-}
-
-#[cfg(target_os = "macos")]
-fn launch_macos_app_bundle(app_bundle_path: &Path, title: &str) -> Result<(), String> {
-    let mut command = std::process::Command::new("open");
-    command
-        .arg("-n")
-        .arg("-g")
-        .arg("-a")
-        .arg(app_bundle_path)
-        .arg("--args")
-        .arg("--title")
-        .arg(title);
-
-    command
-        .spawn()
-        .map_err(|e| format!("Failed to launch app bundle with open: {}", e))?;
-
-    Ok(())
-}
-
-#[tauri::command(rename_all = "snake_case")]
-async fn run_background_process(
-    name: &str,
-    path: &str,
-    executable_name: &str,
-    path_len: i64,
-    app_id: i64,
-) -> Result<String, String> {
-    let _path_len = path_len;
-    let exe_path = env::current_exe().unwrap_or_default();
-    let exe_dir = exe_path.parent().unwrap_or_else(|| Path::new(""));
-
-    let game_folder_path = game_folder_path(exe_dir, path, app_id);
-
-    if is_app_bundle(executable_name) {
-        #[cfg(target_os = "macos")]
-        {
-            let bundle_path = game_folder_path.join(executable_name);
-            launch_macos_app_bundle(&bundle_path, name)?;
-            return Ok("App bundle launched successfully".to_string());
-        }
-
-        #[cfg(not(target_os = "macos"))]
-        {
-            let _ = name;
-            return Err("App bundle launches are only supported on macOS".to_string());
-        }
-    }
-
-    let executable_path = launch_executable_path(&game_folder_path, executable_name);
-    
-    let mut cmd = std::process::Command::new(&executable_path);
-    cmd.args(["--title", name])
-       .current_dir(game_folder_path);
-    
-    // Platform-specific process spawning
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        cmd.process_group(0); // Create new process group on Unix
-    }
-    
-    match cmd.spawn() {
-        Ok(_) => Ok("Process started successfully".to_string()),
-        Err(e) => Err(format!("Failed to start process: {}", e)),
-    }
-}
-
-#[tauri::command(rename_all = "snake_case")]
-async fn stop_process(exec_name: String) -> Result<(), String> {
-    let process_name = stop_process_name(&exec_name);
-
-    #[cfg(target_os = "windows")]
-    {
-        let output = std::process::Command::new("taskkill")
-            .arg("/F")
-            .arg("/IM")
-            .arg(&process_name)
-            .output()
-            .map_err(|e| format!("Failed to execute taskkill: {}", e))?;
-
-        if output.status.success() {
-            Ok(())
-        } else {
-            Err(format!(
-                "Failed to stop process: {}",
-                String::from_utf8_lossy(&output.stderr)
-            ))
-        }
-    }
-
-    #[cfg(target_os = "macos")]
-    {
-        if is_app_bundle(&exec_name) {
-            let bundle_pattern = format!("{}/Contents/MacOS", exec_name);
-            let output = std::process::Command::new("pkill")
-                .arg("-f")
-                .arg(&bundle_pattern)
-                .output()
-                .map_err(|e| format!("Failed to execute pkill: {}", e))?;
-
-            if output.status.success() {
-                return Ok(());
-            }
-        }
-
-        let output = std::process::Command::new("pkill")
-            .arg("-x")
-            .arg(&process_name)
-            .output()
-            .map_err(|e| format!("Failed to execute pkill: {}", e))?;
-
-        if output.status.success() || output.status.code() == Some(1) {
-            Ok(())
-        } else {
-            Err(format!(
-                "Failed to stop process: {}",
-                String::from_utf8_lossy(&output.stderr)
-            ))
-        }
-    }
-    #[cfg(target_os = "linux")]
-    {
-        let output = std::process::Command::new("pkill")
-            .arg("-f")
-            .arg(&exec_name)
-            .output()
-            .map_err(|e| format!("Failed to execute pkill: {}", e))?;
-
-        if output.status.success() || output.status.code() == Some(1) {
-            // pkill returns 1 if no processes were killed, which is fine
-            Ok(())
-        } else {
-            Err(format!(
-                "Failed to stop process: {}",
-                String::from_utf8_lossy(&output.stderr)
-            ))
-        }
     }
 }
 
@@ -447,11 +283,8 @@ pub fn run() {
                 std::collections::HashMap::new(),
         )))
         .invoke_handler(tauri::generate_handler![
-            greet,
             create_fake_game,
-            stop_process,
             connect_to_discord_rpc_3,
-            run_background_process,
             commands::api::fetch_gamelist_gh_mirror,
             commands::api::fetch_gamelist_from_discord,
             commands::dispatcher::launch_executable,

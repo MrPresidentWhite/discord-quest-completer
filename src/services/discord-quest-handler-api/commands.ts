@@ -14,10 +14,6 @@ const COMMANDS = {
         return invoke('stop_executable', { app_id: appId.toString() });
     },
 
-    getEmbeddedGamelist(): Promise<string> {
-        return invoke('get_embedded_gamelist');
-    },
-
     fetchGameListFromGithubPages() {
         return invoke("fetch_gamelist_gh_mirror")
     },
