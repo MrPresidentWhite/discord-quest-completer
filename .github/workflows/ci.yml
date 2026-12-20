@@ -1,8 +1,9 @@
 name: CI
 
+# Lint and test only. Packages are built by release.yml.
 on:
   push:
-    branches: [main, gpui-rewrite]
+    branches: [main]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -13,6 +14,8 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  # No debug info: faster builds and a much smaller cache.
+  CARGO_PROFILE_DEV_DEBUG: 0
 
 jobs:
   build:
@@ -41,7 +44,10 @@ jobs:
       - name: Show toolchain
         run: rustup show active-toolchain
 
+      # Only main saves the cache; other branches and PRs reuse main's.
       - uses: swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Format
         if: runner.os == 'Linux'
@@ -52,23 +58,3 @@ jobs:
 
       - name: Test
         run: cargo test
-
-      - name: Release build
-        run: cargo build --release
-
-      - name: Package (Linux)
-        if: runner.os == 'Linux'
-        run: packaging/linux/package.sh dist
-
-      - name: Package (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force dist | Out-Null
-          Copy-Item target/release/discord-quest-completer.exe dist/
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: discord-quest-completer-${{ runner.os }}
-          path: dist/*
-          if-no-files-found: error

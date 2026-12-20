@@ -93,7 +93,7 @@ cargo build --release  # release build
 packaging/linux/package.sh   # Linux tarball in target/package/
 ```
 
-`build.rs` compiles the dummy runner (`runner/linux/main.c` or `runner/windows/main.cpp`) and embeds it into the app. CI (`.github/workflows/ci.yml`) checks formatting, runs Clippy and the tests and builds both platforms; `release.yml` creates a draft release.
+`build.rs` compiles the dummy runner (`runner/linux/main.c` or `runner/windows/main.cpp`) and embeds it into the app. CI (`.github/workflows/ci.yml`) checks formatting and runs Clippy and the tests on Linux and Windows; `release.yml` builds the packages and creates a draft release.
 
 ## Disclaimer
 
