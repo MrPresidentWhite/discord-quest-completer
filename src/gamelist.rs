@@ -9,8 +9,13 @@ use crate::paths;
 use crate::storage::ListSource;
 
 const DISCORD_URL: &str = "https://discord.com/api/applications/detectable";
-/// The original project republishes Discord's list on GitHub Pages.
-const MIRROR_URL: &str = "https://markterence.github.io/discord-quest-completer/detectable.json";
+/// Copies of Discord's list on GitHub Pages, refreshed daily by
+/// `.github/workflows/pages.yaml`: this repository's own, then the original
+/// project's as a fallback.
+const MIRROR_URLS: [&str; 2] = [
+    "https://mrpresidentwhite.github.io/discord-quest-completer/detectable.json",
+    "https://markterence.github.io/discord-quest-completer/detectable.json",
+];
 const CACHE_FILE: &str = "detectable.json";
 /// The response is ~10 MB; ureq's default body limit is exactly that.
 const MAX_BODY: u64 = 64 * 1024 * 1024;
@@ -116,17 +121,14 @@ impl GameList {
     /// Download the list from the preferred source, then the other one, and
     /// cache it; fall back to the cache if both downloads fail.
     pub fn load(preferred: ListSource) -> Result<Self> {
-        let order = match preferred {
-            ListSource::Discord => [Source::Discord, Source::Mirror],
-            ListSource::Mirror => [Source::Mirror, Source::Discord],
+        let discord = [(Source::Discord, DISCORD_URL)];
+        let mirrors = MIRROR_URLS.map(|url| (Source::Mirror, url));
+        let order: Vec<(Source, &str)> = match preferred {
+            ListSource::Discord => discord.into_iter().chain(mirrors).collect(),
+            ListSource::Mirror => mirrors.into_iter().chain(discord).collect(),
         };
         let mut errors = Vec::new();
-        for source in order {
-            let url = if source == Source::Discord {
-                DISCORD_URL
-            } else {
-                MIRROR_URL
-            };
+        for (source, url) in order {
             match fetch(url) {
                 Ok(games) => {
                     if let Err(err) = save_cache(&games) {
@@ -136,10 +138,7 @@ impl GameList {
                     return Ok(Self::new(games, source, SystemTime::now()));
                 }
                 Err(err) => {
-                    log::warn!(
-                        "could not download the game list {}: {err:#}",
-                        source.label()
-                    );
+                    log::warn!("could not download the game list from {url}: {err:#}");
                     errors.push(format!("{err:#}"));
                 }
             }

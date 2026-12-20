@@ -53,6 +53,7 @@ The **Logs** tab shows what the app did. In **Settings** you can switch between 
 ## ⚙️ How it works
 
 - The app downloads Discord's list of detectable games (`/api/applications/detectable`) and caches it. If the download fails, it tries the other source, then the cache.
+- The mirror is a copy of that list on this repository's GitHub Pages, refreshed daily by `.github/workflows/pages.yaml`; the original project's mirror is the fallback.
 - **Play** writes a dummy program under the executable's name and starts it. Discord detects games by the names of running processes.
 - **Linux:** the dummy is a ~6 KB C program that just sleeps. No window is needed. Most games only list Windows executables; Discord on Linux accepts a native process with the Windows name (e.g. `hollow_knight.exe`), presumably because it detects games running through Wine/Proton the same way.
 - **Windows:** the dummy is a small Win32 program without C runtime that shows a little window and tray icon.

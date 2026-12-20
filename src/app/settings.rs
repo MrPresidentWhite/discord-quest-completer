@@ -123,7 +123,7 @@ impl App {
             .child(option(
                 ListSource::Mirror,
                 "Fetch from mirror",
-                "A copy of Discord's list that the original project publishes on GitHub Pages and refreshes regularly. Avoids requests to Discord.",
+                "A copy of Discord's list on GitHub Pages, refreshed daily (this project's mirror, then the original project's). Avoids requests from your computer to Discord.",
                 cx,
             ))
             .child(

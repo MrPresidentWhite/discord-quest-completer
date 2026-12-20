@@ -1,45 +1,51 @@
-name: Update Detectable
+name: Update game list mirror
 
+# Publishes a copy of Discord's list of detectable games on GitHub Pages, so the
+# app can load it without contacting Discord ("Fetch from mirror" in Settings).
 on:
   schedule:
-    - cron: '0 0 * * *' # every day at midnight
+    - cron: '17 3 * * *' # daily
   workflow_dispatch:
 
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
 jobs:
-  pages_deploy:
-    # Required permissions for GitHub Pages deployment
-    permissions:
-      contents: read
-      pages: write
-      id-token: write
-    # Required for GitHub Pages deployment
+  deploy:
     environment:
       name: github-pages
-      url: ${{steps.deployment.outputs.page_url}}
-    runs-on: ubuntu-latest
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-24.04
     steps:
-      - name: Fetch Game list
-        shell: bash
-        env:
-          DETECTABLE_ENDPOINT: ${{ secrets.DETECTABLE_ENDPOINT }}
-          DETECTABLE_VERSIONED_ENDPOINT: ${{ secrets.DETECTABLE_VERSIONED_ENDPOINT }}
-          DETECTABLE_VERSION: ${{ vars.DETECTABLE_VERSION }}
+      - name: Fetch the game list
         run: |
-          curl -fsSL -o detectable.json $DETECTABLE_ENDPOINT || echo '{}' > detectable.json
-          curl -fsSL -o detectable_${DETECTABLE_VERSION}.json $DETECTABLE_VERSIONED_ENDPOINT || echo '{}' > detectable_${DETECTABLE_VERSION}.json
-
-          [ ! -s detectable.json ] && echo "detectable.json is empty"
-          [ ! -s detectable_${DETECTABLE_VERSION}.json ] && echo "versioned json is empty"
-
           mkdir -p dist
-          mv detectable.json dist/
-          mv detectable_${DETECTABLE_VERSION}.json dist/
+          curl -fsSL --retry 3 --retry-delay 10 \
+            -A "discord-quest-completer-mirror" \
+            -o dist/detectable.json \
+            https://discord.com/api/applications/detectable
 
-      - name: Upload GitHub Pages artifact
-        uses: actions/upload-pages-artifact@v3
+      # Never publish an error page or an empty list over a good one.
+      - name: Check the list
+        run: |
+          count=$(jq 'if type == "array" then length else 0 end' dist/detectable.json)
+          echo "games: $count"
+          if [ "$count" -lt 1000 ]; then
+            echo "::error::the downloaded list has only $count entries, not publishing"
+            exit 1
+          fi
+          jq -n --argjson count "$count" --arg updated "$(date -u +%FT%TZ)" \
+            '{games: $count, updated: $updated}' > dist/meta.json
+
+      - uses: actions/upload-pages-artifact@v3
         with:
-          path: ./dist
-      
-      - name: Deploy to GitHub Pages
-        id: deployment
+          path: dist
+
+      - id: deployment
         uses: actions/deploy-pages@v4
