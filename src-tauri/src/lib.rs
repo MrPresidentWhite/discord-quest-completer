@@ -44,20 +44,27 @@ fn bundle_binary_name(app_name: &str) -> String {
         .to_string()
 }
 
-fn game_folder_path(exe_dir: &Path, path: &str, app_id: i64) -> PathBuf {
+fn game_folder_path(_exe_dir: &Path, path: &str, app_id: i64) -> PathBuf {
     let normalized_path = Path::new(path).to_string_lossy().to_string();
 
-    exe_dir
-        .join("games")
+    platform::base_games_dir()
         .join(app_id.to_string())
         .join(normalized_path)
 }
 
 fn resolve_runner_template(handle: &AppHandle) -> Result<PathBuf, String> {
-    handle
-        .path()
-        .resolve(runner_resource_name(), BaseDirectory::Resource)
-        .map_err(|e| format!("Failed to resolve runner template: {}", e))
+    if let Ok(p) = handle.path().resolve(runner_resource_name(), BaseDirectory::Resource) {
+        if p.exists() {
+            return Ok(p);
+        }
+    }
+    let stripped = runner_resource_name().strip_prefix("data/").unwrap_or(runner_resource_name());
+    if let Ok(p) = handle.path().resolve(stripped, BaseDirectory::Resource) {
+        if p.exists() {
+            return Ok(p);
+        }
+    }
+    Err("Failed to resolve runner template".to_string())
 }
 
 fn make_macos_app_bundle(
