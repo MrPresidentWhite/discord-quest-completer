@@ -24,6 +24,26 @@ fn main() {
     };
 
     println!("cargo:rustc-env=DQC_RUNNER={}", runner.display());
+
+    if target_os == "windows" {
+        embed_windows_icon(&manifest_dir);
+    }
+}
+
+/// Give the app executable the original project icon in Explorer and the taskbar.
+#[cfg(windows)]
+fn embed_windows_icon(manifest_dir: &Path) {
+    let icon = manifest_dir.join("assets/icons/icon.ico");
+    println!("cargo:rerun-if-changed={}", icon.display());
+    winresource::WindowsResource::new()
+        .set_icon(icon.to_str().expect("icon path is UTF-8"))
+        .compile()
+        .expect("embedding the Windows icon failed");
+}
+
+#[cfg(not(windows))]
+fn embed_windows_icon(_manifest_dir: &Path) {
+    // Cross-compiling to Windows from another OS: no resource compiler, skip the icon.
 }
 
 fn build_linux(manifest_dir: &Path, out_dir: &Path) -> PathBuf {

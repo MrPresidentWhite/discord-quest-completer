@@ -35,6 +35,14 @@ pub fn cache_dir() -> PathBuf {
         .join(APP_DIR)
 }
 
+/// Delete everything in the cache (game list and icons).
+pub fn clear_cache() -> std::io::Result<()> {
+    match std::fs::remove_dir_all(cache_dir()) {
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        other => other,
+    }
+}
+
 /// Persistent app state (the user's game list).
 pub fn config_dir() -> PathBuf {
     dirs::config_dir()

@@ -1,4 +1,4 @@
-//! The user's own game list, kept between runs.
+//! The user's game list and settings, kept between runs.
 
 use serde::{Deserialize, Serialize};
 
@@ -11,6 +11,36 @@ pub struct State {
     /// Discord application ids of the games the user added, in order.
     #[serde(default)]
     pub games: Vec<String>,
+    #[serde(default)]
+    pub settings: Settings,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ThemeChoice {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+/// Where the list of detectable games is downloaded from.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ListSource {
+    /// Discord's API.
+    #[default]
+    Discord,
+    /// The copy the original project publishes on GitHub Pages.
+    Mirror,
+}
+
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
+pub struct Settings {
+    #[serde(default)]
+    pub theme: ThemeChoice,
+    #[serde(default)]
+    pub list_source: ListSource,
 }
 
 impl State {
@@ -33,5 +63,18 @@ impl State {
         if let Err(err) = result {
             log::warn!("could not save {}: {err}", path.display());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn old_state_files_without_settings_still_load() {
+        let state: State = serde_json::from_str(r#"{"games":["1"]}"#).unwrap();
+        assert_eq!(state.games, ["1"]);
+        assert_eq!(state.settings.theme, ThemeChoice::System);
+        assert_eq!(state.settings.list_source, ListSource::Discord);
     }
 }

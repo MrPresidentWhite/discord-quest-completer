@@ -1,25 +1,25 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
+mod applog;
 mod dispatcher;
 mod dummy;
 mod gamelist;
+mod icons;
 mod paths;
 mod storage;
+mod theme;
 
 use gpui_kit::*;
 
 fn main() {
-    env_logger::Builder::from_env(
-        env_logger::Env::default().default_filter_or("warn,discord_quest_completer=info"),
-    )
-    .init();
+    applog::init();
 
     gpui_kit::application()
         .with_assets(gpui_kit::assets::Assets)
         .run(|cx| {
             gpui_kit::init(cx);
-            gpui_kit::component::Theme::sync_system_appearance(None, cx);
+            theme::init(cx);
 
             let options = WindowOptions {
                 titlebar: Some(TitlebarOptions {
@@ -32,6 +32,7 @@ fn main() {
                     cx,
                 ))),
                 app_id: Some("discord-quest-completer".into()),
+                window_min_size: Some(size(px(820.), px(560.))),
                 ..Default::default()
             };
 

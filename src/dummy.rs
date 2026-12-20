@@ -63,6 +63,14 @@ pub fn ensure(path: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Delete all generated dummies. They are written again on the next Play.
+pub fn delete_all() -> std::io::Result<()> {
+    match std::fs::remove_dir_all(paths::games_dir()) {
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        other => other,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

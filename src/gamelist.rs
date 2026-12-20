@@ -6,8 +6,11 @@ use anyhow::{Context as _, Result};
 use serde::{Deserialize, Serialize};
 
 use crate::paths;
+use crate::storage::ListSource;
 
-const DETECTABLE_URL: &str = "https://discord.com/api/applications/detectable";
+const DISCORD_URL: &str = "https://discord.com/api/applications/detectable";
+/// The original project republishes Discord's list on GitHub Pages.
+const MIRROR_URL: &str = "https://markterence.github.io/discord-quest-completer/detectable.json";
 const CACHE_FILE: &str = "detectable.json";
 /// The response is ~10 MB; ureq's default body limit is exactly that.
 const MAX_BODY: u64 = 64 * 1024 * 1024;
@@ -20,6 +23,8 @@ pub struct Game {
     pub aliases: Vec<String>,
     #[serde(default)]
     pub executables: Vec<Executable>,
+    #[serde(default)]
+    pub icon_hash: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -67,7 +72,18 @@ impl Game {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Source {
     Discord,
+    Mirror,
     Cache,
+}
+
+impl Source {
+    pub fn label(self) -> &'static str {
+        match self {
+            Source::Discord => "from Discord",
+            Source::Mirror => "from the mirror",
+            Source::Cache => "cached",
+        }
+    }
 }
 
 pub struct GameList {
@@ -97,24 +113,45 @@ impl GameList {
         }
     }
 
-    /// Download the list from Discord and cache it; fall back to the cache if
-    /// the download fails.
-    pub fn load() -> Result<Self> {
-        match fetch_from_discord() {
-            Ok(games) => {
-                if let Err(err) = save_cache(&games) {
-                    log::warn!("could not write game list cache: {err:#}");
+    /// Download the list from the preferred source, then the other one, and
+    /// cache it; fall back to the cache if both downloads fail.
+    pub fn load(preferred: ListSource) -> Result<Self> {
+        let order = match preferred {
+            ListSource::Discord => [Source::Discord, Source::Mirror],
+            ListSource::Mirror => [Source::Mirror, Source::Discord],
+        };
+        let mut errors = Vec::new();
+        for source in order {
+            let url = if source == Source::Discord {
+                DISCORD_URL
+            } else {
+                MIRROR_URL
+            };
+            match fetch(url) {
+                Ok(games) => {
+                    if let Err(err) = save_cache(&games) {
+                        log::warn!("could not write game list cache: {err:#}");
+                    }
+                    log::info!("loaded {} games {}", games.len(), source.label());
+                    return Ok(Self::new(games, source, SystemTime::now()));
                 }
-                Ok(Self::new(games, Source::Discord, SystemTime::now()))
-            }
-            Err(fetch_err) => {
-                log::warn!("could not download game list: {fetch_err:#}");
-                let (games, updated) = load_cache().with_context(|| {
-                    format!("downloading failed ({fetch_err:#}) and there is no usable cache")
-                })?;
-                Ok(Self::new(games, Source::Cache, updated))
+                Err(err) => {
+                    log::warn!(
+                        "could not download the game list {}: {err:#}",
+                        source.label()
+                    );
+                    errors.push(format!("{err:#}"));
+                }
             }
         }
+        let (games, updated) = load_cache().with_context(|| {
+            format!(
+                "downloads failed ({}) and there is no usable cache",
+                errors.join("; ")
+            )
+        })?;
+        log::info!("loaded {} games from the cache", games.len());
+        Ok(Self::new(games, Source::Cache, updated))
     }
 
     pub fn find(&self, id: &str) -> Option<&Game> {
@@ -153,20 +190,19 @@ impl GameList {
     }
 }
 
-fn fetch_from_discord() -> Result<Vec<Game>> {
-    let mut response = ureq::get(DETECTABLE_URL)
+fn fetch(url: &str) -> Result<Vec<Game>> {
+    let mut response = ureq::get(url)
         .header("User-Agent", "discord-quest-completer")
         .call()
-        .context("request to Discord failed")?;
+        .context("request failed")?;
     let body = response
         .body_mut()
         .with_config()
         .limit(MAX_BODY)
         .read_to_vec()
-        .context("reading Discord's response failed")?;
-    let games: Vec<Game> =
-        serde_json::from_slice(&body).context("Discord returned an unexpected response")?;
-    anyhow::ensure!(!games.is_empty(), "Discord returned an empty game list");
+        .context("reading the response failed")?;
+    let games: Vec<Game> = serde_json::from_slice(&body).context("unexpected response")?;
+    anyhow::ensure!(!games.is_empty(), "the game list is empty");
     Ok(games)
 }
 
@@ -196,6 +232,7 @@ mod tests {
             name: name.into(),
             aliases: aliases.iter().map(|a| a.to_string()).collect(),
             executables: vec![],
+            icon_hash: None,
         }
     }
 
