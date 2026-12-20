@@ -1341,7 +1341,7 @@ dependencies = [
 
 [[package]]
 name = "discord-quest-completer"
-version = "26.12.20"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "cc",

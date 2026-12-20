@@ -1,6 +1,6 @@
 [package]
 name = "discord-quest-completer"
-version = "26.12.20"
+version = "1.0.0"
 edition = "2024"
 description = "Run tiny dummy game processes so Discord detects them for Quests"
 license = "MIT"

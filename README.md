@@ -93,6 +93,8 @@ cargo build --release  # release build
 packaging/linux/package.sh   # Linux tarball in target/package/
 ```
 
+**Releases:** set `version` in `Cargo.toml` (semantic versioning, `1.2.3`), push, then run the *Release* workflow. It tags `v1.2.3` and publishes the release; a version like `1.3.0-beta.1` becomes a pre-release. `2026.12.20` was the last release with the original date-based scheme.
+
 `build.rs` compiles the dummy runner (`runner/linux/main.c` or `runner/windows/main.cpp`) and embeds it into the app. CI (`.github/workflows/ci.yml`) checks formatting and runs Clippy and the tests on Linux and Windows; `release.yml` builds the packages and creates a draft release.
 
 ## Disclaimer
