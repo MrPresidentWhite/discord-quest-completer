@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Discord Quest Completer
+Comment=Run tiny dummy game processes so Discord detects them for Quests
+Exec=discord-quest-completer
+Icon=discord-quest-completer
+Terminal=false
+Categories=Game;Utility;
+StartupWMClass=discord-quest-completer

@@ -41,3 +41,6 @@ __pycache__/
 discord_quest_linux.py
 src-tauri/resources/data/
 release_dist/
+
+# Rust
+/target
