@@ -209,7 +209,7 @@ fn render_about(theme: &Theme) -> impl IntoElement {
         .child(description(
             &format!(
                 "Discord Quest Completer {} for Linux and Windows. Based on the original project by Mark Terence Tiglao (MIT License).",
-                env!("CARGO_PKG_VERSION")
+                release_tag()
             ),
             theme,
         ))
@@ -221,6 +221,16 @@ fn render_about(theme: &Theme) -> impl IntoElement {
                     .on_click(|_, _, cx| cx.open_url(ORIGINAL_REPO)),
             ),
         )
+}
+
+/// The version as the release tag shows it: Cargo's `26.12.20` is `2026.12.20`.
+fn release_tag() -> String {
+    format!(
+        "20{}.{:0>2}.{:0>2}",
+        env!("CARGO_PKG_VERSION_MAJOR"),
+        env!("CARGO_PKG_VERSION_MINOR"),
+        env!("CARGO_PKG_VERSION_PATCH")
+    )
 }
 
 fn heading(text: &str) -> impl IntoElement {
