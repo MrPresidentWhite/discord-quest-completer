@@ -30,7 +30,7 @@ jobs:
             os: windows-2022
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install GPUI build dependencies
         if: runner.os == 'Linux'
@@ -45,7 +45,7 @@ jobs:
         run: rustup show active-toolchain
 
       # Only main saves the cache; other branches and PRs reuse main's.
-      - uses: swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
 

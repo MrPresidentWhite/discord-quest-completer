@@ -18,9 +18,13 @@ concurrency:
 
 jobs:
   deploy:
+    # A missed day is harmless: the previous list stays online and the app
+    # falls back to the original project's mirror. So a failure here shows up
+    # as an annotation but does not fail the run (no notification e-mail).
+    continue-on-error: true
     environment:
       name: github-pages
-      url: ${{ steps.deploy-first.outputs.page_url || steps.deploy-retry.outputs.page_url }}
+      url: ${{ steps.deploy-1.outputs.page_url || steps.deploy-2.outputs.page_url || steps.deploy-3.outputs.page_url }}
     runs-on: ubuntu-24.04
     steps:
       - name: Fetch the game list
@@ -43,20 +47,27 @@ jobs:
           jq -n --argjson count "$count" --arg updated "$(date -u +%FT%TZ)" \
             '{games: $count, updated: $updated}' > dist/meta.json
 
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: dist
 
       # GitHub's API sometimes does not list the just-uploaded artifact yet
-      # ("No artifacts named github-pages were found"); retry once.
-      - id: deploy-first
+      # ("No artifacts named github-pages were found"); try up to three times.
+      - id: deploy-1
         continue-on-error: true
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
 
-      - name: Wait before retrying
-        if: steps.deploy-first.outcome == 'failure'
+      - if: steps.deploy-1.outcome == 'failure'
         run: sleep 30
 
-      - id: deploy-retry
-        if: steps.deploy-first.outcome == 'failure'
-        uses: actions/deploy-pages@v4
+      - id: deploy-2
+        if: steps.deploy-1.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/deploy-pages@v5
+
+      - if: steps.deploy-1.outcome == 'failure' && steps.deploy-2.outcome == 'failure'
+        run: sleep 90
+
+      - id: deploy-3
+        if: steps.deploy-1.outcome == 'failure' && steps.deploy-2.outcome == 'failure'
+        uses: actions/deploy-pages@v5
