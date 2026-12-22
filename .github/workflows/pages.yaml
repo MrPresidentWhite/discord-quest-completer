@@ -20,7 +20,7 @@ jobs:
   deploy:
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: ${{ steps.deploy-first.outputs.page_url || steps.deploy-retry.outputs.page_url }}
     runs-on: ubuntu-24.04
     steps:
       - name: Fetch the game list
@@ -47,5 +47,16 @@ jobs:
         with:
           path: dist
 
-      - id: deployment
+      # GitHub's API sometimes does not list the just-uploaded artifact yet
+      # ("No artifacts named github-pages were found"); retry once.
+      - id: deploy-first
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+
+      - name: Wait before retrying
+        if: steps.deploy-first.outcome == 'failure'
+        run: sleep 30
+
+      - id: deploy-retry
+        if: steps.deploy-first.outcome == 'failure'
         uses: actions/deploy-pages@v4
